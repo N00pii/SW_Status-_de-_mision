@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>StarLaunch Dashboard</title>
+    <style>
+        body { background-color: #1a1a2e; color: #e94560; font-family: monospace; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; padding: 20px; }
+        h1, h2 { color: #16213e; background: #0f3460; padding: 10px; border-radius: 5px; }
+        .panel { background: #16213e; padding: 20px; border-radius: 10px; border: 1px solid #0f3460; }
+        #log-container { height: 300px; overflow-y: scroll; background: #000; color: #0f0; padding: 10px; font-size: 12px; }
+        #chat-box { height: 200px; overflow-y: scroll; background: #eee; color: #000; padding: 10px; margin-bottom: 10px; }
+        input, button { padding: 10px; }
+        .metric { font-size: 2em; font-weight: bold; color: #fff; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+</head>
+<body>
+
+    <div class="panel">
+        <h1>🚀 Misión Actual</h1>
+        <div id="mission-info">Cargando datos...</div>
+        <br>
+        <button onclick="cargarMisiones()">Actualizar Info (REST)</button>
+    </div>
+
+    <div class="panel">
+        <h1>📡 Telemetría (SSE)</h1>
+        <p>Altitud: <span id="altitude" class="metric">0</span> km</p>
+        <p>Velocidad: <span id="speed" class="metric">0</span> km/h</p>
+        <p>Combustible: <span id="fuel" class="metric">100</span> %</p>
+        <div id="log-container">Esperando conexión stream...</div>
+    </div>
+
+    <div class="panel" style="grid-column: 1 / -1;">
+        <h1>💬 Sala de Crisis (WebSockets)</h1>
+        <div id="chat-box"></div>
+        <input type="text" id="username" placeholder="Tu Nombre" value="Operador 1">
+        <input type="text" id="message" placeholder="Escribe un mensaje..." onkeypress="if(event.keyCode==13) sendMessage()">
+        <button onclick="sendMessage()">Enviar Alerta</button>
+    </div>
+
+    <script>
+        async function cargarMisiones() {
+            const response = await fetch('/api/missions');
+            const data = await response.json();
+            if(data.length > 0) {
+                const m = data[0];
+                document.getElementById('mission-info').innerHTML = 
+                    `<strong>Misión:</strong> ${m.name}<br><strong>Estado:</strong> ${m.status}<br><strong>Plan:</strong> ${m.flight_plan}`;
+            }
+        }
+        cargarMisiones();
+
+        const eventSource = new EventSource('/api/telemetry/stream');
+        eventSource.onmessage = function(event) {
+            const data = JSON.parse(event.data);
+            document.getElementById('altitude').innerText = data.altitude.toFixed(1);
+            document.getElementById('speed').innerText = data.speed.toFixed(1);
+            document.getElementById('fuel').innerText = data.fuel.toFixed(1);
+            
+            const logDiv = document.getElementById('log-container');
+            logDiv.innerHTML += `[${data.timestamp}] ALT: ${data.altitude.toFixed(1)} | SPD: ${data.speed.toFixed(1)}\n<br>`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+        };
+
+        const socket = io();
+        
+        socket.on('connect', () => {
+            agregarChat("System", "Conectado a la Sala de Crisis.");
+        });
+
+        socket.on('broadcast_message', (data) => {
+            agregarChat(data.username, data.message);
+        });
+
+        function sendMessage() {
+            const user = document.getElementById('username').value;
+            const msg = document.getElementById('message').value;
+            if(msg.trim() === "") return;
+
+            socket.emit('new_message', {username: user, message: msg});
+            document.getElementById('message').value = "";
+        }
+
+        function agregarChat(user, msg) {
+            const chatBox = document.getElementById('chat-box');
+            chatBox.innerHTML += `<div><strong>${user}:</strong> ${msg}</div>`;
+            chatBox.scrollTop = chatBox.scrollHeight;
+        }
+    </script>
+</body>
+</html>
